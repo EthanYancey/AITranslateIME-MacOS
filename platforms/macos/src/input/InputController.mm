@@ -99,6 +99,7 @@
 #import "../voice/VoiceSettings.h"
 #import "../cloud/CloudCandidateRequest.h"
 #import "../core/CustomTranslationBatch.h"
+#import "AiTranslate.h"
 #import "../cloud/TranslationCache.h"
 #include "../core/WubiCodeHintPolicy.h"
 #include "../core/WubiTraditionalForm.h"
@@ -2158,6 +2159,86 @@ static NSImage *MSIMECandidateLogoImage() {
     NSDictionary *_aiQuery;
     uint64_t _aiEpoch;
     NSMutableDictionary<NSString *, NSArray<NSString *> *> *_aiCandidateCache;
+    MSIMEAiTranslateSession *_aiTranslateSession;
+}
+
+- (MSIMEAiTranslateSession *)aiTranslateSession {
+    if (_aiTranslateSession) return _aiTranslateSession;
+    __block __weak MSIMEAiTranslateSession *weakSession = nil;
+    MSIMEAiTranslateLanguagePanel *panel = [[MSIMEAiTranslateLanguagePanel alloc] initWithRowHandler:^(NSInteger index) {
+        [weakSession selectLanguageAtIndex:index];
+    }];
+    MSIMEAiTranslateSession *session = [[MSIMEAiTranslateSession alloc]
+        initWithTransport:[MSIMEAiTranslateCloudTransport new] panel:panel];
+    weakSession = session;
+    __weak MSIMEInputController *weakSelf = self;
+    session.performCommit = ^BOOL(id client, NSString *translation) {
+        MSIMEInputController *owner = weakSelf;
+        if (!owner || client != owner->_activeClient) return NO;
+        owner->_clientHasMarkedText = NO;
+        @try {
+            [(id<MSIMETextClient>)client insertText:translation replacementRange:NSMakeRange(NSNotFound, NSNotFound)];
+        } @catch (NSException *exception) {
+            (void)exception;
+            return NO;
+        }
+        if (client == owner->_activeClient) {
+            owner->_view = @{@"focused": @YES, @"editing_text": @"", @"preedit": @"", @"candidates": @[]};
+            owner->_predictionSelectionKnown = NO;
+            [owner invalidateSmartPunctuationShadow];
+            [owner resetCandidateAnchor];
+            [owner renderCandidates];
+        }
+        return YES;
+    };
+    session.markedTextWritten = ^(id client) {
+        MSIMEInputController *owner = weakSelf;
+        if (owner && client == owner->_activeClient) owner->_clientHasMarkedText = YES;
+    };
+    session.markedTextCleared = ^(id client) {
+        MSIMEInputController *owner = weakSelf;
+        if (owner && client == owner->_activeClient) owner->_clientHasMarkedText = NO;
+    };
+    _aiTranslateSession = session;
+    return session;
+}
+
+- (void)applyAiTranslatePreferences:(NSDictionary *)preferences {
+    if (![preferences isKindOfClass:NSDictionary.class]) return;
+    [[self aiTranslateSession] applyPreferences:preferences];
+}
+
+- (void)cancelAiTranslateDraftClearMarked:(BOOL)clearMarked {
+    if (!_aiTranslateSession || ![_aiTranslateSession hasDraft]) return;
+    id client = _activeClient;
+    [_aiTranslateSession cancelDraftForClient:client clearMarked:NO];
+    if (client) {
+        BOOL engineBusy = _session && ([_view[@"editing_text"] length] || MSIMEViewHasCompositionCandidates(_view) ||
+                                       [_view[@"phrase_prefix"] length]);
+        if (engineBusy) {
+            NSDictionary *cancelled = [_session command:MSIME_CANCEL error:nil];
+            if (cancelled) [self apply:cancelled];
+        }
+        if (clearMarked && client == _activeClient) {
+            @try {
+                [(id<MSIMETextClient>)client setMarkedText:@""
+                                            selectionRange:NSMakeRange(0, 0)
+                                        replacementRange:NSMakeRange(NSNotFound, NSNotFound)];
+                _clientHasMarkedText = NO;
+            } @catch (NSException *exception) { (void)exception; }
+        }
+    }
+}
+
+- (NSRect)aiTranslateAnchorForClient:(id)client {
+    if (!client) return NSZeroRect;
+    NSRect reported = NSZeroRect;
+    @try {
+        if ([client respondsToSelector:@selector(attributesForCharacterIndex:lineHeightRectangle:)])
+            [(id<IMKTextInput>)client attributesForCharacterIndex:0 lineHeightRectangle:&reported];
+    } @catch (NSException *exception) { (void)exception; }
+    if (reported.size.width <= 0 && reported.size.height <= 0) return NSZeroRect;
+    return [self candidateCaretForRendering:reported];
 }
 
 - (void)resetSmartPunctuationState {
@@ -2741,6 +2822,7 @@ BOOL MSIMEInputControllerHasUnfinishedInput(void) {
 }
 
 - (void)resetSessionForInputSourceSwitch {
+    [self cancelAiTranslateDraftClearMarked:YES];
     if (!_session || !_activeClient) return;
     NSDictionary *view = [_session setFocused:NO error:nil];
     if (!view) return;
@@ -5777,6 +5859,7 @@ static NSUInteger MSIMEAdaptiveHighlightIndex(NSArray<NSDictionary *> *entries, 
     if (![preferences isKindOfClass:NSDictionary.class]) return nil;
     _englishOnlineCandidatesEnabled = MSIMEStrictBoolean(preferences[@"english_online_candidates"]);
     _englishOnlinePreferenceLoaded = YES;
+    [self applyAiTranslatePreferences:preferences];
     if (!_appearance.sharedInputPreferencesApplied) [_appearance applySharedInputPreferences:preferences];
     return snapshot;
 }
@@ -6091,6 +6174,7 @@ static NSUInteger MSIMEAdaptiveHighlightIndex(NSArray<NSDictionary *> *entries, 
     [_doubaoPolishRequest cancel]; [_livePolishRequest cancel];
     // A client that dies without deactivateServer: leaves the repeating timer on the run loop, and its candidate window on screen.
     [_preferencesTimer invalidate];
+    [_aiTranslateSession cancelDraftForClient:nil clearMarked:NO];
     [self flushKeyPresses];
     [_panel orderOut:nil];
 }
@@ -6853,6 +6937,7 @@ static constexpr NSUInteger MSIMEIdleDictionarySessionLimit = 4;
 - (void)activateServer:(id)sender {
     ++_spacingInputSequence;
     _englishToChineseModeSwitchPending = NO;
+    if (_activeClient && _activeClient != sender) [self cancelAiTranslateDraftClearMarked:YES];
     if (_activeClient && _activeClient != sender && ![self commitManagedEnglishRaw]) return;
     [MSIMEInputSessionRecoveryPanel dismissForDelegate:nil];
     // A newly activated IME session may target a different document/client.
@@ -6882,6 +6967,7 @@ static constexpr NSUInteger MSIMEIdleDictionarySessionLimit = 4;
     MSIMENoteInputMethodActivated();
     if (_activeClient && _activeClient != sender) [self apply:[_session setFocused:NO error:nil]];
     NSDictionary *initialHostSnapshot = [self applySharedInputPreferencesBeforeFirstUse];
+    [self applyAiTranslatePreferences:initialHostSnapshot[@"preferences"]];
     _uppercaseEnglishMode = NO; // 激活时中英文按应用规则和默认模式重新推导，不沿用上一个焦点的大写英文。
     [_appearance activateInputModeForApplication:[sender respondsToSelector:@selector(bundleIdentifier)] ? [sender bundleIdentifier] : nil];
     // 系统可能仍在从强制 ASCII 的应用恢复输入源；离开激活调用栈后再核对实际模式，避免重复选择把它退回 U.S.（#8993）。
@@ -7427,6 +7513,7 @@ static BOOL MSIMEClaimPreferenceRecovery(NSString *directory) {
     // 更新通道与会话无关，读到新的偏好就交给 Sparkle：下一次检查按它取 appcast，通道变了时重排检查周期（UpdateController.mm）。没有 feed 的构建不创建更新控制器。
     if ([preferences isKindOfClass:NSDictionary.class] && MSIMEUpdateHostUsesSparkle(NSBundle.mainBundle))
         [[MSIMEUpdateController sharedController] applyUpdateChannelPreference:preferences[@"update_channel"]];
+    if ([preferences isKindOfClass:NSDictionary.class]) [self applyAiTranslatePreferences:preferences];
     NSMutableDictionary *inputPreferences = [preferences isKindOfClass:NSDictionary.class] ? [preferences mutableCopy] : nil;
     id inlinePreedit = inputPreferences[@"tsf_preedit_style"];
     if (![inlinePreedit isKindOfClass:NSString.class] ||
@@ -7741,6 +7828,7 @@ static BOOL MSIMEClaimPreferenceRecovery(NSString *directory) {
     [_preferencesTimer invalidate];
     _preferencesTimer = nil;
     [self releaseBackgroundMusic];
+    [self cancelAiTranslateDraftClearMarked:YES];
     if (_session) [self apply:[_session setFocused:NO error:nil]];
     [self resetCandidateAnchor];
     [self hideCandidatePanel:"focus_out"];
@@ -8168,8 +8256,19 @@ static BOOL MSIMEClaimPreferenceRecovery(NSString *directory) {
         }) : msime::mac::TypingSource::Unknown;
     _capsLockTapConsumedEvent = NO;
     const BOOL handled = [self handleKeyEvent:event client:sender];
-    const BOOL finalHandled = handled || _capsLockTapConsumedEvent ||
+    BOOL finalHandled = handled || _capsLockTapConsumedEvent ||
         (!selfPosted && [self settlePendingPairedClosingForKey:event client:sender]);
+    if (!finalHandled && event.type == NSEventTypeKeyDown && sender && sender == _activeClient &&
+        _aiTranslateSession && [_aiTranslateSession hasDraft]) {
+        const NSEventModifierFlags aiBlocking = NSEventModifierFlagShift | NSEventModifierFlagControl |
+            NSEventModifierFlagOption | NSEventModifierFlagCommand;
+        if (!(event.modifierFlags & aiBlocking) && event.characters.length == 1 &&
+            [_aiTranslateSession appendDirectText:event.characters forClient:sender]) {
+            finalHandled = YES;
+        } else {
+            [self cancelAiTranslateDraftClearMarked:YES];
+        }
+    }
     if (event.type == NSEventTypeKeyDown && sender && !selfPosted) {
         // A key event is the wake-up edge: restore the toolbar before the next event arrives, even if
         // a preceding focus or preference callback left its requested visibility stale.
@@ -8483,6 +8582,7 @@ static BOOL MSIMEClaimPreferenceRecovery(NSString *directory) {
     }
     [self ensureAppearance];
     if (sender != _activeClient) {
+        [self cancelAiTranslateDraftClearMarked:YES];
         if (![self commitManagedEnglishRaw]) return YES;
         [_voiceOverlay dismissFailure];
         _voicePermissionToken = nil;
@@ -8576,6 +8676,12 @@ static BOOL MSIMEClaimPreferenceRecovery(NSString *directory) {
         return NO;
     }
     [_appearance lockActiveInputMode];
+    {
+        const BOOL aiEngineIdle = ![_view[@"editing_text"] length] && !MSIMEViewHasCompositionCandidates(_view) &&
+            ![_view[@"phrase_prefix"] length];
+        if (_aiTranslateSession && [_aiTranslateSession handleKeyDown:event client:sender engineIdle:aiEngineIdle
+                                                                 anchor:[self aiTranslateAnchorForClient:sender]]) return YES;
+    }
     if ([self dismissPredictionForKey:event client:sender]) return YES;
     if (event.keyCode == 51) {
         const BOOL compositionActive = [_view[@"editing_text"] length] || MSIMEViewHasCompositionCandidates(_view) ||
@@ -9247,7 +9353,12 @@ static BOOL MSIMEClaimPreferenceRecovery(NSString *directory) {
             return NO;
         case 51: command = MSIME_BACKSPACE; break;
         // With an opened candidate list (the Korean Hanja list) showing, Return chooses the highlighted Hanja, as Space does; only the session knows the highlight, so the command is the candidate one (msime_client.h). Otherwise Return writes the syllable out and breaks the line.
-        case 36: case 76: command = MSIMECandidateListOpen(_view) ? MSIME_COMMIT_CANDIDATE : MSIME_COMMIT_RAW; break;
+        case 36: case 76:
+            // AITranslateIME：实时翻译开启且候选已出现时，回车确认高亮候选，不再把原始拼音交给宿主。
+            command = MSIMECandidateListOpen(_view) ||
+                (_aiTranslateSession.enabled && MSIMEViewHasCompositionCandidates(_view))
+                ? MSIME_COMMIT_CANDIDATE : MSIME_COMMIT_RAW;
+            break;
         case 53: [self flushPendingPairedClosing]; _pairedPunctuation.clear(); command = MSIME_CANCEL; break;
         case 49: if (!spaceIsSpelling) command = MSIME_COMMIT_CANDIDATE; break;
         case 123: command = MSIME_MOVE_LEFT; break;
@@ -9311,6 +9422,10 @@ static BOOL MSIMEClaimPreferenceRecovery(NSString *directory) {
 
 - (void)commitComposition:(id)sender {
     if (sender != _activeClient || !_session) return;
+    if ([_aiTranslateSession hasDraft]) {
+        [self cancelAiTranslateDraftClearMarked:YES];
+        return;
+    }
     [self flushPendingPairedClosing];
     _pairedPunctuation.clear();
     [self resetSmartPunctuationState];
@@ -9368,6 +9483,17 @@ static BOOL MSIMEClaimPreferenceRecovery(NSString *directory) {
     ++_applySequence;
     _applyPositionedCaret = NO;
     if (!transition || !_activeClient) return;
+    NSString *aiCommit = [transition[@"commit"] isKindOfClass:NSString.class] ? transition[@"commit"] : nil;
+    if (_aiTranslateSession && aiCommit.length && !_managedEnglishComposition &&
+        [_aiTranslateSession stageCommit:aiCommit forClient:_activeClient]) {
+        NSMutableDictionary *staged = [transition mutableCopy];
+        for (NSString *key in @[@"commit", @"commit_cursor_suffix", @"commit_context", @"feedback",
+                                @"word_character_candidate", @"word_character_prefix", @"word_character_first"])
+            [staged removeObjectForKey:key];
+        if (![staged[@"view"] isKindOfClass:NSDictionary.class])
+            staged[@"view"] = @{@"focused": @YES, @"editing_text": @"", @"preedit": @"", @"caret_position": @0, @"candidates": @[]};
+        transition = staged;
+    }
     // An Engine answer replaces the view the sense page was drawn over, so the page goes with it.
     [self discardGlossSensePage];
     // A commit ends the conversion it belonged to; so does a composition that has gone away.
@@ -9485,6 +9611,13 @@ static BOOL MSIMEClaimPreferenceRecovery(NSString *directory) {
         if ([cursorSuffix isKindOfClass:NSString.class])
             converted[@"commit_cursor_suffix"] = MSIMEChineseOutputString(cursorSuffix, YES, _appearance.traditionalChineseVariant);
         displayTransition = converted;
+    }
+    if (_aiTranslateSession && [_aiTranslateSession hasDraft] && [displayTransition[@"view"] isKindOfClass:NSDictionary.class]) {
+        NSMutableDictionary *shown = [displayTransition mutableCopy];
+        NSMutableDictionary *shownView = [displayTransition[@"view"] mutableCopy];
+        shownView[@"phrase_prefix"] = _aiTranslateSession.draftText;
+        shown[@"view"] = shownView;
+        displayTransition = shown;
     }
     const uint64_t applySequence = _applySequence;
     const uint64_t inputSequence = _spacingInputSequence;

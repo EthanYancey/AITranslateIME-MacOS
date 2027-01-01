@@ -116,6 +116,10 @@ FOUNDATION_EXPORT NSNotificationName const MSIMEClientSessionDidReplaceSnapshotN
 /// OpenAI 兼容的 AI 翻译请求描述器；描述器带凭据，不得记录。
 + (nullable NSDictionary *)aiTranslationHTTPRequest:(NSDictionary *)request error:(NSError **)error;
 + (nullable NSString *)parseNiuTransTranslationResponse:(NSData *)body error:(NSError **)error;
+/// AITranslateIME 多语种实时翻译请求描述器；描述器带凭据，不得记录。
++ (nullable NSDictionary *)aiRealtimeTranslationHTTPRequest:(NSDictionary *)request error:(NSError **)error;
+/// 解析多语种实时翻译回复为 {language: translation}；空译文或缺失字段由宿主再核对。
++ (nullable NSDictionary<NSString *, NSString *> *)parseAIRealtimeTranslationResponse:(NSData *)body error:(NSError **)error;
 + (nullable NSString *)parseAITranslationResponse:(NSData *)body error:(NSError **)error;
 /// A gloss this host produced itself, formatted as provider replies are: whitespace collapsed, ends trimmed. nil when nothing usable is left.
 + (nullable NSString *)formatTranslationGloss:(NSString *)gloss error:(NSError **)error;

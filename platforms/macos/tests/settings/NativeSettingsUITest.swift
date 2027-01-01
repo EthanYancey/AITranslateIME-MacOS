@@ -146,6 +146,7 @@ private final class FakeDocument: @unchecked Sendable {
     try await testLocalClipboardShortcut()
     testShortcutChord()
     testPages()
+    NativeSettingsAiTranslateTest.run()
     testPatchShape()
     testInfoTip()
     testSingleInstance()

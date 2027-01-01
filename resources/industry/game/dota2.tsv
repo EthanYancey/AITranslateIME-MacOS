@@ -1,0 +1,127 @@
+# AITranslateIME built-in industry vocabulary: Game / Dota 2.
+# Dota 2 and its hero and item names are property of Valve Corporation. This project is not affiliated with Valve.
+# Columns: category, code, english, zh, ru, aliases (semicolon-separated). Keep this file factual and short.
+category	code	english	zh	ru	aliases
+mechanic	gank	gank	抓人 / 游走击杀	ганк	gank;ganking
+mechanic	push	push	推进	пуш	push;pushing
+mechanic	defend	defend	防守	деф	defend;def
+mechanic	missing	missing	敌人消失	мисс	missing;miss
+mechanic	mia	MIA	敌人消失	миа	mia;MIA
+mechanic	tp	TP	回城卷轴	тп	TP;tp;teleport;town portal
+mechanic	stun	stun	眩晕	стан	stun;stunned
+mechanic	silence	silence	沉默	сайленс	silence;silenced
+mechanic	disable	disable	控制	контроль	disable;disables;control
+mechanic	slow	slow	减速	слоу	slow;slowed
+mechanic	damage	damage	伤害	урон	damage;dmg
+mechanic	mana	mana	魔法	мана	mana
+mechanic	hp	HP	生命值	хп	HP;hp;health
+mechanic	cooldown	cooldown	冷却	кулдаун	cooldown;cd
+mechanic	initiation	initiation	先手	инициация	initiation;initiate
+mechanic	counter	counter	克制	контра	counter;counters
+mechanic	ultimate	ultimate	大招	ульт	ultimate;ult;ultimates
+mechanic	buyback	buyback	买活	байбек	buyback
+mechanic	respawn	respawn	复活	респавн	respawn;respawned
+mechanic	rune	rune	神符	руна	rune;runes
+mechanic	roshan	Roshan	肉山	Рошан	Roshan;roshan
+mechanic	tower	tower	防御塔	башня	tower;towers;tower defense
+mechanic	barracks	barracks	兵营	бараки	barracks
+mechanic	rax	rax	兵营	ракс	rax;racks
+mechanic	creep	creep	小兵	крип	creep;creeps
+mechanic	last-hit	last hit	补刀	ластхит	last hit;last-hit;lasthit
+mechanic	deny	deny	反补	денай	deny;denied
+mechanic	stack	stack	拉野	стак	stack;stacking
+mechanic	pull	pull	拉兵线	пул	pull;pulling
+mechanic	rotate	rotate	转线 / 支援	ротация	rotate;rotation
+mechanic	group-up	group up	集合	сбор	group up;group-up;groupup
+mechanic	high-ground	high ground	高地	хайграунд	high ground;high-ground;hg
+mechanic	jungle	jungle	野区	лес	jungle
+mechanic	lane	lane	兵线	лейн	lane;lanes;laning
+mechanic	river	river	河道	река	river
+mechanic	ward	ward	眼	вард	ward;wards;warding
+mechanic	observer-ward	Observer Ward	侦查守卫	обсервер	Observer Ward;observer ward;observer
+mechanic	sentry-ward	Sentry Ward	岗哨守卫	сентри	Sentry Ward;sentry ward;sentry
+mechanic	smoke	Smoke of Deceit	诡计之雾	смок	Smoke of Deceit;smoke;smoke gank
+mechanic	dust	Dust of Appearance	显影之尘	даст	Dust of Appearance;dust
+mechanic	back	back	撤退	бэк	back;fall back;retreat
+mechanic	vision	vision	视野	вижн	vision;true sight
+mechanic	tempo	tempo	节奏	темп	tempo
+mechanic	combo	combo	连招	комбо	combo;combos
+mechanic	poke	poke	消耗	пок	poke;poking
+mechanic	harass	harass	压制 / 消耗	харас	harass;harassment
+mechanic	farm	farm	打钱 / 发育	фарм	farm;farming
+mechanic	pressure	pressure	施压	давление	pressure
+mechanic	split-push	split push	带线牵制	сплит-пуш	split push;split-push
+mechanic	teamfight	teamfight	团战	тимпфайт	teamfight;team fight;fight
+role	carry	carry	核心 / 一号位	керри	carry;pos 1;position 1
+role	mid	solo mid	中单	мид	mid;mid lane;solo mid
+role	offlane	offlane	劣势路	оффлейн	offlane;off lane
+role	support	support	辅助	саппорт	support;supp
+role	hard-support	hard support	五号位辅助	хард саппорт	hard support;position 5;pos 5
+role	soft-support	soft support	四号位辅助	софт саппорт	soft support;position 4;pos 4
+role	roamer	roamer	游走	роумер	roamer;roaming
+role	core	core	核心	кор	core;cores
+role	safe-lane	safe lane	优势路	сейфлейн	safe lane;easy lane
+role	position-1	position 1	一号位	позиция 1	position 1;pos 1;pos1
+role	position-2	position 2	二号位	позиция 2	position 2;pos 2;pos2
+role	position-3	position 3	三号位	позиция 3	position 3;pos 3;pos3
+role	position-4	position 4	四号位	позиция 4	position 4;pos 4;pos4
+role	position-5	position 5	五号位	позиция 5	position 5;pos 5;pos5
+item	bkb	Black King Bar	黑皇杖	БКБ	Black King Bar;BKB;bkb
+item	aegis	Aegis of the Immortal	不朽之守护 / 不朽盾	Аегис	Aegis of the Immortal;Aegis;aegis
+item	blink-dagger	Blink Dagger	闪烁匕首 / 跳刀	блинк	Blink Dagger;blink dagger;blink;dagger
+item	aghanims-scepter	Aghanim's Scepter	阿哈利姆神杖	аган	Aghanim's Scepter;Aghanims Scepter;Aghs;Scepter
+item	aghanims-shard	Aghanim's Shard	阿哈利姆魔晶	шард	Aghanim's Shard;Aghanims Shard;Shard
+item	phase-boots	Phase Boots	相位鞋	фазки	Phase Boots;phase boots;phase
+item	power-treads	Power Treads	动力鞋	треды	Power Treads;power treads;treads
+item	arcane-boots	Arcane Boots	奥术鞋	арканы	Arcane Boots;arcane boots;arcanes
+item	guardian-greaves	Guardian Greaves	卫士胫甲	грейвы	Guardian Greaves;guardian greaves;greaves
+item	pipe	Pipe of Insight	洞察烟斗	пайп	Pipe of Insight;pipe;pipe of insight
+item	lotus-orb	Lotus Orb	清莲宝珠	лотос	Lotus Orb;lotus;lotus orb
+item	manta-style	Manta Style	幻影斧	манта	Manta Style;manta;manta style
+item	sange-and-yasha	Sange and Yasha	散夜对剑	саня	Sange and Yasha;Sange & Yasha;SnY;S&Y
+item	desolator	Desolator	黯灭	дезоль	Desolator;deso
+item	daedalus	Daedalus	代达罗斯之殇	дедал	Daedalus
+item	butterfly	Butterfly	蝴蝶	бабочка	Butterfly
+item	satanic	Satanic	撒旦之邪力	сатаник	Satanic
+item	abyssal-blade	Abyssal Blade	深渊之刃	аба	Abyssal Blade;abyssal;abyssal blade
+item	monkey-king-bar	Monkey King Bar	金箍棒		Monkey King Bar;MKB;mkb
+item	eye-of-skadi	Eye of Skadi	斯嘉蒂之眼	скади	Eye of Skadi;Skadi
+item	radiance	Radiance	辉耀	радианс	Radiance
+item	shadow-blade	Shadow Blade	隐刃	шэдоу блейд	Shadow Blade;shadow blade;shadow
+item	silver-edge	Silver Edge	白银之锋	сильвер	Silver Edge;silver edge;silver
+item	eul	Eul's Scepter of Divinity	尤尔的神圣法杖 / 风杖	эул	Eul's Scepter;Euls;Eul's;cyclone
+item	force-staff	Force Staff	原力法杖	форс	Force Staff;force staff;force
+item	hurricane-pike	Hurricane Pike	飓风长戟	пайк	Hurricane Pike;hurricane pike;pike
+item	glimmer-cape	Glimmer Cape	微光披风	глиммер	Glimmer Cape;glimmer cape;glimmer
+hero	anti-mage	Anti-Mage	敌法师	антимаг	Anti-Mage;Anti Mage;AM
+hero	invoker	Invoker	祈求者	инвокер	Invoker;Voker
+hero	pudge	Pudge	帕吉 / 屠夫	пудж	Pudge
+hero	phantom-assassin	Phantom Assassin	幻影刺客		Phantom Assassin;PA
+hero	juggernaut	Juggernaut	主宰	джаггернаут	Juggernaut;Jugg;Jugger
+hero	crystal-maiden	Crystal Maiden	水晶室女	цм	Crystal Maiden;CM
+hero	lion	Lion	莱恩	лион	Lion
+hero	sniper	Sniper	狙击手	снайпер	Sniper
+hero	axe	Axe	斧王	акс	Axe
+hero	drow-ranger	Drow Ranger	卓尔游侠	дровка	Drow Ranger;Drow;Traxex
+hero	shadow-fiend	Shadow Fiend	影魔	сф	Shadow Fiend;SF
+hero	mirana	Mirana	米拉娜	мирана	Mirana;PotM
+hero	earthshaker	Earthshaker	撼地者	шейкер	Earthshaker;Shaker;ES
+hero	tidehunter	Tidehunter	潮汐猎人	тайд	Tidehunter;Tide
+hero	faceless-void	Faceless Void	虚空假面	войд	Faceless Void;Void
+hero	rubick	Rubick	拉比克	рубик	Rubick
+hero	storm-spirit	Storm Spirit	风暴之灵	шторм	Storm Spirit;Storm
+hero	queen-of-pain	Queen of Pain	痛苦女王	кв	Queen of Pain;QoP;QOP
+hero	windranger	Windranger	风行者	виндра	Windranger;Windrunner;WR
+hero	templar-assassin	Templar Assassin	圣堂刺客		Templar Assassin;TA
+chat	gg	gg	打得不错 / 认输	гг	gg;GG;good game
+chat	wp	wp	打得好	вп	wp;well played
+chat	glhf	glhf	祝好运、玩得开心	глхф	glhf;good luck have fun
+chat	ggwp	ggwp	精彩的比赛	ггвп	ggwp;gg wp
+chat	pause	pause	暂停	пауза	pause
+chat	resume	resume	继续	резюм	resume;unpause
+chat	report	report	举报	репорт	report;reported
+chat	thanks	thanks	谢谢	спасибо	thanks;thank you;thx;ty
+chat	sorry	sorry	抱歉	сорри	sorry;my bad
+chat	good-luck	good luck	祝好运	удачи	good luck;gl
+chat	nice	nice	漂亮	найс	nice;well done
+chat	ez	ez	轻松取胜		EZ;ez;easy

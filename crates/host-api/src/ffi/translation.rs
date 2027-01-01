@@ -163,6 +163,63 @@ pub unsafe extern "C" fn msime_client_ai_translation_http_request(
     })
 }
 
+/// 构造一次请求覆盖多个目标语言的实时翻译描述器；描述器含凭据，禁止记录。
+/// # Safety
+/// request 引用 length 个可读 JSON 字节；函数不会保留任何缓冲区。
+#[no_mangle]
+pub unsafe extern "C" fn msime_client_ai_realtime_translation_http_request(
+    request: *const u8,
+    length: usize,
+) -> *mut c_char {
+    response(|| {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Request {
+            config: msime_client_core::preferences::AiTranslatePreferences,
+            input: msime_client_providers::ai::AiRealtimeTranslationRequest,
+        }
+        let request: Request = unsafe {
+            with_bounded_bytes(
+                request,
+                length,
+                65536,
+                "invalid AI realtime translation request buffer",
+                |bytes| {
+                    serde_json::from_slice(bytes)
+                        .map_err(|_| "invalid AI realtime translation request document".into())
+                },
+            )?
+        };
+        msime_client_providers::ai::chat_realtime_translation_http_request(
+            &request.config,
+            &request.input,
+        )
+        .map(|value| value.unwrap_or(Value::Null))
+        .map_err(|e| e.to_string())
+    })
+}
+
+/// 解析多目标语言实时翻译响应；只返回合法非空译文的对象。
+/// # Safety
+/// body 引用 length 个可读字节；函数不会保留任何缓冲区。
+#[no_mangle]
+pub unsafe extern "C" fn msime_client_parse_ai_realtime_translation_response(
+    body: *const u8,
+    length: usize,
+) -> *mut c_char {
+    response(|| {
+        if body.is_null() || length > 1048576 {
+            return Err("invalid AI realtime translation response buffer".into());
+        }
+        let bytes = unsafe { std::slice::from_raw_parts(body, length) };
+        Ok(
+            msime_client_providers::ai::parse_chat_realtime_translation_response(bytes)
+                .map(|translations| serde_json::json!({ "translations": translations }))
+                .unwrap_or(Value::Null),
+        )
+    })
+}
+
 /// 从 Chat Completions 响应中解析一个严格的 JSON 翻译结果，失败时返回空值。
 /// # Safety
 /// `body` 引用 `length` 个可读字节；函数不会保留任何缓冲区。

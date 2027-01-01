@@ -2000,6 +2000,9 @@ pub struct Preferences {
     pub voice_input: VoiceInputPreferences,
     #[serde(default)]
     pub ai_assistant: AiAssistantPreferences,
+    /// AITranslateIME 实时翻译的独立配置；与候选词 AI 联想分开，默认关闭。
+    #[serde(default)]
+    pub ai_translate: AiTranslatePreferences,
     /// Controls local whole-sentence candidate sources. Neural reranking remains opt-in until
     /// its model is installed.
     #[serde(default)]
@@ -3027,6 +3030,79 @@ pub struct AiAssistantPreferences {
     pub prompt_custom_2: String,
     #[serde(default)]
     pub prompt_custom_3: String,
+}
+
+/// AITranslateIME 默认目标语言顺序，和 Windows 版保持一致。
+pub const AI_TRANSLATE_DEFAULT_LANGUAGES: [&str; 6] = ["en", "fr", "ru", "de", "ja", "ko"];
+/// 实时翻译允许选择的目标语言。
+pub const AI_TRANSLATE_SUPPORTED_LANGUAGES: [&str; 12] = [
+    "en", "zh", "fr", "ru", "de", "ja", "ko", "es", "it", "pt", "th", "vi",
+];
+
+#[cfg_attr(feature = "preferences-schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AiTranslatePreferences {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_ai_provider")]
+    pub provider: String,
+    #[serde(default = "default_ai_translate_model")]
+    pub model: String,
+    #[serde(default = "default_ai_translate_endpoint")]
+    pub endpoint: String,
+    #[serde(default)]
+    pub token: String,
+    #[serde(default)]
+    pub tokens: BTreeMap<String, String>,
+    #[serde(default = "default_ai_translate_languages")]
+    pub languages: Vec<String>,
+}
+
+fn default_ai_translate_model() -> String {
+    SOURCE_DEEPSEEK_MODEL.to_owned()
+}
+
+fn default_ai_translate_endpoint() -> String {
+    SOURCE_DEEPSEEK_ENDPOINT.to_owned()
+}
+
+fn default_ai_translate_languages() -> Vec<String> {
+    AI_TRANSLATE_DEFAULT_LANGUAGES
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
+impl Default for AiTranslatePreferences {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            provider: default_ai_provider(),
+            model: default_ai_translate_model(),
+            endpoint: default_ai_translate_endpoint(),
+            token: String::new(),
+            tokens: BTreeMap::new(),
+            languages: default_ai_translate_languages(),
+        }
+    }
+}
+
+impl AiTranslatePreferences {
+    /// 清洗语言列表并保持用户顺序；空列表按文档回退到英文。
+    pub fn normalized_languages(&self) -> Vec<String> {
+        let mut cleaned = Vec::new();
+        for language in &self.languages {
+            let code = language.trim().to_ascii_lowercase();
+            if AI_TRANSLATE_SUPPORTED_LANGUAGES.contains(&code.as_str()) && !cleaned.contains(&code)
+            {
+                cleaned.push(code);
+            }
+        }
+        if cleaned.is_empty() {
+            cleaned.push("en".to_owned());
+        }
+        cleaned
+    }
 }
 
 #[cfg_attr(feature = "preferences-schema", derive(schemars::JsonSchema))]
@@ -5155,6 +5231,7 @@ impl Default for Preferences {
             app_input_mode_rules: BTreeMap::new(),
             vim_mode_apps: Vec::new(),
             ai_assistant: AiAssistantPreferences::default(),
+            ai_translate: AiTranslatePreferences::default(),
             sentence_association: SentenceAssociationPreferences::default(),
             next_word_prediction_once: false,
             next_word_prediction: false,
@@ -5975,6 +6052,11 @@ impl Preferences {
         next.ai_assistant.token = self.ai_assistant.token.clone();
         next.ai_assistant.tokens = self.ai_assistant.tokens.clone();
         next.ai_assistant.endpoint = self.ai_assistant.endpoint.clone();
+        next.ai_translate.provider = self.ai_translate.provider.clone();
+        next.ai_translate.model = self.ai_translate.model.clone();
+        next.ai_translate.token = self.ai_translate.token.clone();
+        next.ai_translate.tokens = self.ai_translate.tokens.clone();
+        next.ai_translate.endpoint = self.ai_translate.endpoint.clone();
 
         next.custom_translation.endpoint = self.custom_translation.endpoint.clone();
         next.custom_translation.api_key = self.custom_translation.api_key.clone();
@@ -6004,7 +6086,7 @@ impl Preferences {
     }
 
     /// 偏好里的全部服务凭据（token、密钥、应用 id），按文档里的路径列出。恢复默认设置时原样保留的、导出诊断包时换成 [`REDACTED`] 的，都是这一份清单；`preferences/tests.rs` 用字段名兜底，新加的凭据字段不进清单测试就失败。
-    pub fn credential_slots(&mut self) -> [(&'static str, CredentialSlot<'_>); 18] {
+    pub fn credential_slots(&mut self) -> [(&'static str, CredentialSlot<'_>); 20] {
         [
             (
                 "voice_input.asr_app_key",
@@ -6033,6 +6115,14 @@ impl Preferences {
             (
                 "ai_assistant.tokens",
                 CredentialSlot::Map(&mut self.ai_assistant.tokens),
+            ),
+            (
+                "ai_translate.token",
+                CredentialSlot::Text(&mut self.ai_translate.token),
+            ),
+            (
+                "ai_translate.tokens",
+                CredentialSlot::Map(&mut self.ai_translate.tokens),
             ),
             (
                 "custom_translation.api_key",
@@ -6216,6 +6306,30 @@ impl Preferences {
             || !AI_PROVIDERS.contains(&self.ai_assistant.provider.as_str())
         {
             return Err(PreferencesError::InvalidAiAssistant);
+        }
+        if !AI_PROVIDERS.contains(&self.ai_translate.provider.as_str())
+            || !crate::text::is_bounded_text(&self.ai_translate.model, 256)
+            || !crate::text::is_bounded_text(&self.ai_translate.token, 4096)
+            || self.ai_translate.tokens.len() > 32
+            || self.ai_translate.tokens.iter().any(|(key, value)| {
+                !crate::text::is_bounded_text(key, 512)
+                    || !crate::text::is_bounded_text(value, 4096)
+            })
+            || self.ai_translate.languages.len() > AI_TRANSLATE_SUPPORTED_LANGUAGES.len()
+            || self
+                .ai_translate
+                .languages
+                .iter()
+                .enumerate()
+                .any(|(index, language)| {
+                    let code = language.trim().to_ascii_lowercase();
+                    !AI_TRANSLATE_SUPPORTED_LANGUAGES.contains(&code.as_str())
+                        || self.ai_translate.languages[..index]
+                            .iter()
+                            .any(|previous| previous.trim().eq_ignore_ascii_case(&code))
+                })
+        {
+            return Err(PreferencesError::InvalidAiTranslate);
         }
         if !self.network.proxy_server.is_empty()
             && !crate::network::valid_proxy_server(&self.network.proxy_server)
@@ -6545,6 +6659,8 @@ pub enum PreferencesError {
     InvalidFloatingToolbar,
     #[error("AI assistant provider or candidate limit is invalid")]
     InvalidAiAssistant,
+    #[error("AI translation provider, model, credential or language list is invalid")]
+    InvalidAiTranslate,
     #[error(
         "网络代理地址必须是 host:port（可带 http:// 或 https:// 前缀），不能包含用户名、路径、查询或片段"
     )]

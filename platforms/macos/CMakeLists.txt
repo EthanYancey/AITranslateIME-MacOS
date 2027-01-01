@@ -191,7 +191,7 @@ add_test(NAME usage-reporting-native
     $<TARGET_FILE:usage-reporting-native-test>)
 set_tests_properties(usage-reporting-native PROPERTIES TIMEOUT 120)
 # src/cloud 的 CloudClipboardClient、CloudClipboardWindowController、CloudDictionaryClient、CloudURLSession 是账号和云端改走 Rust（#8201）以前的 Objective-C 实现，输入法里已经没有代码引用它们，不再编进输入法；它们仍由下面的 cloud-clipboard-deletion、cloud-clipboard-selection、cloud-dictionary-client 三个测试目标编译，scripts/test-macos-cloud-query-encoding.py 和 test-macos-cloud-redirect-policy.py 也读它们的源码，所以文件留着，删不删由负责人定。同一批里没人引用的 CloudFileTransfer 和 src/core/Account{AuthClient,Keychain,SessionManager,WindowController} 已经删掉。
-add_executable(MSIMEClientInputMethod MACOSX_BUNDLE src/input/input_method_main.mm src/settings/PreferencesWindowController.mm src/core/SupportWindowController.mm src/voice/VoiceInputService.mm src/voice/VoiceWaveOverlay.mm src/voice/VoiceCuePlayer.mm src/voice/VoiceAudioMuter.mm src/voice/VoiceSettings.mm src/voice/VoiceProviderSettings.mm src/input/InputController.mm src/input/InputModeHUDPanel.mm src/input/InputModeStatusItem.mm src/candidate/CandidateSkinAppearance.mm src/settings/AppearancePreferences.mm src/core/DiagnosticLog.cpp src/core/BoundedFileReader.mm src/candidate/CandidateSkin.cpp src/candidate/CandidateSkinPreviewView.mm src/candidate/SkinSettingsView.mm src/core/ChineseTextConversion.mm src/settings/ShuangpinKeymapPanel.mm src/input/InputSourceRegistration.mm src/core/FloatingToolbarPanel.mm src/core/UpdateController.mm src/dictionary/DictionaryWindowController.mm src/core/ClientDictionaryRuntime.mm src/dictionary/DictionaryInstaller.mm ../../crates/host-macos/native/uninstaller.mm)
+add_executable(MSIMEClientInputMethod MACOSX_BUNDLE src/input/input_method_main.mm src/settings/PreferencesWindowController.mm src/core/SupportWindowController.mm src/voice/VoiceInputService.mm src/voice/VoiceWaveOverlay.mm src/voice/VoiceCuePlayer.mm src/voice/VoiceAudioMuter.mm src/voice/VoiceSettings.mm src/voice/VoiceProviderSettings.mm src/input/InputController.mm src/input/AiTranslate.mm src/input/InputModeHUDPanel.mm src/input/InputModeStatusItem.mm src/candidate/CandidateSkinAppearance.mm src/settings/AppearancePreferences.mm src/core/DiagnosticLog.cpp src/core/BoundedFileReader.mm src/candidate/CandidateSkin.cpp src/candidate/CandidateSkinPreviewView.mm src/candidate/SkinSettingsView.mm src/core/ChineseTextConversion.mm src/settings/ShuangpinKeymapPanel.mm src/input/InputSourceRegistration.mm src/core/FloatingToolbarPanel.mm src/core/UpdateController.mm src/dictionary/DictionaryWindowController.mm src/core/ClientDictionaryRuntime.mm src/dictionary/DictionaryInstaller.mm ../../crates/host-macos/native/uninstaller.mm)
 target_sources(MSIMEClientInputMethod PRIVATE src/core/AISettingsWindow.mm src/core/ScreenKeyboardPanel.mm src/cloud/CloudCandidateRequest.mm src/core/CustomTranslationBatch.mm src/voice/VoicePCMBuffer.mm src/voice/HTTPVoiceRequest.mm)
 target_sources(MSIMEClientInputMethod PRIVATE src/voice/DoubaoVoiceRequest.mm src/voice/LocalVoiceRequest.mm)
 target_sources(MSIMEClientInputMethod PRIVATE src/core/DesktopInputSession.mm)
@@ -403,6 +403,9 @@ foreach(MSIME_HELPCODE_FILE helpcode.txt zrm_helpcode_big_unique.txt shouyou2_0_
 endforeach()
 target_sources(MSIMEClientInputMethod PRIVATE ${MSIME_HELPCODE_RESOURCES})
 set_source_files_properties(${MSIME_HELPCODE_RESOURCES} PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/helpcodes")
+set(MSIME_INDUSTRY_TERMS_RESOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../../resources/industry/game/dota2.tsv")
+target_sources(MSIMEClientInputMethod PRIVATE "${MSIME_INDUSTRY_TERMS_RESOURCE}")
+set_source_files_properties("${MSIME_INDUSTRY_TERMS_RESOURCE}" PROPERTIES MACOSX_PACKAGE_LOCATION "Resources/industry/game")
 # The Dock takes its label from the bundle's filename — not CFBundleDisplayName, CFBundleName or a
 # localized InfoPlist.strings, all of which it ignores here. Naming the product is the only lever.
 set_target_properties(MSIMEClientInputMethod PROPERTIES OUTPUT_NAME "${MSIME_INPUT_METHOD_NAME}")
@@ -606,7 +609,8 @@ file(GLOB_RECURSE MSIME_NATIVE_SETTINGS_UI_SOURCES CONFIGURE_DEPENDS "${CMAKE_CU
 list(FILTER MSIME_NATIVE_SETTINGS_UI_SOURCES EXCLUDE REGEX "/Package\\.swift$")
 set(MSIME_NATIVE_SETTINGS_UI_TEST_SOURCES ${MSIME_BACKEND_RUST_ACCOUNT_SOURCES}
   src/backend/settings/NativeSettingsRustCall.swift src/backend/settings/MacSystemShortcutProbe.swift tests/settings/NativeSettingsUITest.swift
-  tests/settings/NativeSettingsWubiPlacementTest.swift tests/settings/NativeSettingsWebDAVTest.swift)
+  tests/settings/NativeSettingsWubiPlacementTest.swift tests/settings/NativeSettingsWebDAVTest.swift
+  tests/settings/NativeSettingsAiTranslateTest.swift)
 list(TRANSFORM MSIME_NATIVE_SETTINGS_UI_TEST_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
 add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/native-settings-ui-test"
   COMMAND "${MSIME_XCRUN}" swiftc -Onone -parse-as-library
@@ -1195,7 +1199,7 @@ target_link_libraries(shortcut-test PRIVATE apple-client "-framework AppKit" "-f
 target_link_libraries(shortcut-test PRIVATE "-framework IOKit")
 target_compile_options(shortcut-test PRIVATE "-F${MSIME_SPARKLE_ROOT}")
 target_link_libraries(shortcut-test PRIVATE "${MSIME_SPARKLE_FRAMEWORK}")
-target_sources(shortcut-test PRIVATE src/settings/PreferencesWindowController.mm src/core/SupportWindowController.mm src/candidate/CandidateSkinAppearance.mm src/core/ScreenKeyboardPanel.mm src/voice/VoiceInputService.mm src/voice/VoicePCMBuffer.mm src/voice/VoiceWaveOverlay.mm src/voice/VoiceCuePlayer.mm src/voice/VoiceAudioMuter.mm src/voice/VoiceSettings.mm src/voice/VoiceProviderSettings.mm src/cloud/CloudCandidateRequest.mm src/core/CustomTranslationBatch.mm)
+target_sources(shortcut-test PRIVATE src/input/AiTranslate.mm src/settings/PreferencesWindowController.mm src/core/SupportWindowController.mm src/candidate/CandidateSkinAppearance.mm src/core/ScreenKeyboardPanel.mm src/voice/VoiceInputService.mm src/voice/VoicePCMBuffer.mm src/voice/VoiceWaveOverlay.mm src/voice/VoiceCuePlayer.mm src/voice/VoiceAudioMuter.mm src/voice/VoiceSettings.mm src/voice/VoiceProviderSettings.mm src/cloud/CloudCandidateRequest.mm src/core/CustomTranslationBatch.mm)
 target_sources(shortcut-test PRIVATE src/voice/HTTPVoiceRequest.mm src/voice/DoubaoVoiceRequest.mm src/voice/LocalVoiceRequest.mm src/core/DesktopInputSession.mm)
 target_sources(shortcut-test PRIVATE src/core/DesktopCloudClipboard.mm src/voice/GlobalVoiceCoordinator.mm src/voice/GlobalVoiceBackground.mm)
 target_link_libraries(shortcut-test PRIVATE "-framework ServiceManagement")
@@ -1321,6 +1325,18 @@ add_executable(smart-punctuation-shadow-test tests/input/SmartPunctuationShadowT
 target_link_libraries(smart-punctuation-shadow-test PRIVATE ${MSIME_CONTROLLER_TEST_LIBS})
 target_compile_options(smart-punctuation-shadow-test PRIVATE -fobjc-arc -Wall -Wextra -Werror -UNDEBUG "-F${MSIME_SPARKLE_ROOT}")
 add_test(NAME smart-punctuation-shadow COMMAND smart-punctuation-shadow-test)
+add_executable(ai-translate-session-test tests/input/AiTranslateSessionTest.mm src/input/AiTranslate.mm src/cloud/CloudCandidateRequest.mm)
+target_compile_options(ai-translate-session-test PRIVATE -fobjc-arc -Wall -Wextra -Werror -UNDEBUG)
+target_link_libraries(ai-translate-session-test PRIVATE apple-client "-framework AppKit")
+add_test(NAME ai-translate-session COMMAND ai-translate-session-test)
+set_tests_properties(ai-translate-session PROPERTIES TIMEOUT 30)
+add_executable(ai-translate-controller-test tests/input/AiTranslateControllerTest.mm ${MSIME_CONTROLLER_TEST_SOURCES}
+  src/cloud/TranslationCache.mm src/cloud/TranslationSettingsWindow.mm src/core/AISettingsWindow.mm
+  src/input/InputModeHUDPanel.mm src/input/InputModeStatusItem.mm)
+target_link_libraries(ai-translate-controller-test PRIVATE ${MSIME_CONTROLLER_TEST_LIBS})
+target_compile_options(ai-translate-controller-test PRIVATE -fobjc-arc -Wall -Wextra -Werror -UNDEBUG "-F${MSIME_SPARKLE_ROOT}")
+add_test(NAME ai-translate-controller COMMAND ai-translate-controller-test)
+set_tests_properties(ai-translate-controller PROPERTIES TIMEOUT 60)
 set_tests_properties(smart-punctuation-shadow PROPERTIES TIMEOUT 30)
 add_executable(cross-commit-spacing-test tests/input/CrossCommitSpacingTest.mm ${MSIME_CONTROLLER_TEST_SOURCES}
   src/cloud/TranslationCache.mm src/cloud/TranslationSettingsWindow.mm src/core/AISettingsWindow.mm

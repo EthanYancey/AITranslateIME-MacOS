@@ -864,6 +864,13 @@ char *msime_client_niutrans_translation_http_request(const uint8_t *request, siz
  * {config: AiAssistantPreferences, input:{text,source_language,target_language}}.
  * It reuses the configured AI endpoint and token, and returns one JSON string or null. */
 char *msime_client_ai_translation_http_request(const uint8_t *request, size_t length);
+/* AITranslateIME realtime multi-language translation descriptor. Request <=64 KiB:
+ * {config: AiTranslatePreferences, input:{text,source_language,target_languages:[...]}}.
+ * Returns null when disabled; otherwise an OpenAI-compatible descriptor with credentials.
+ * The prompt injects matched Dota 2 terminology. Never log the descriptor. */
+char *msime_client_ai_realtime_translation_http_request(const uint8_t *request, size_t length);
+/* Parse a realtime multi-language reply <=1 MiB. Returns {translations:{lang:text,...}} or null. */
+char *msime_client_parse_ai_realtime_translation_response(const uint8_t *body, size_t length);
 char *msime_client_parse_ai_translation_response(const uint8_t *body, size_t length);
 bool msime_client_ai_translation_reply_failed(const uint8_t *body, size_t length);
 /* A settings page's 「测试配置」 check, the one the Tauri settings shell runs on Windows and

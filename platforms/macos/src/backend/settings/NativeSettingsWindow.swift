@@ -20,7 +20,8 @@ final class NativeSettingsWindowController: NSWindowController, NSWindowDelegate
       NativeSettingsWebDAV(directory: host.stateRoot, call: { try await client.nativeSettingsWebDAVCall($0) })
     }
     navigation = NativeSettingsNavigation(
-      requested: page, openDictionaryCollections: openDictionaryCollections, offersWebDAV: webDAV != nil
+      requested: page, openDictionaryCollections: openDictionaryCollections, offersWebDAV: webDAV != nil,
+      offersAITranslation: true
     )
     let webDAVPage = webDAV.map { AnyView(NativeSettingsWebDAVPage(service: $0, preferences: store)) }
     let hosting = NSHostingController(rootView: NativeSettingsRoot(store: store, navigation: navigation, webDAVPage: webDAVPage))

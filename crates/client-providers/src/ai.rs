@@ -71,6 +71,41 @@ pub struct AiTranslationRequest {
     pub target_language: String,
 }
 
+#[derive(Debug, Clone, Eq, PartialEq, Serialize, Deserialize)]
+pub struct AiRealtimeTranslationRequest {
+    pub text: String,
+    pub source_language: String,
+    pub target_languages: Vec<String>,
+}
+
+impl AiRealtimeTranslationRequest {
+    fn validate(&self) -> Result<(), AiError> {
+        let text = self.text.trim();
+        let source = self.source_language.trim().to_ascii_lowercase();
+        if text.is_empty()
+            || self.text.chars().count() > 256
+            || self.text.chars().any(char::is_control)
+            || !(source == "auto"
+                || crate::preferences::AI_TRANSLATE_SUPPORTED_LANGUAGES.contains(&source.as_str()))
+            || self.target_languages.is_empty()
+            || self.target_languages.len()
+                > crate::preferences::AI_TRANSLATE_SUPPORTED_LANGUAGES.len()
+        {
+            return Err(AiError::InvalidConfiguration);
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for language in &self.target_languages {
+            let code = language.trim().to_ascii_lowercase();
+            if !crate::preferences::AI_TRANSLATE_SUPPORTED_LANGUAGES.contains(&code.as_str())
+                || !seen.insert(code)
+            {
+                return Err(AiError::InvalidConfiguration);
+            }
+        }
+        Ok(())
+    }
+}
+
 pub const DEFAULT_TRANSLATION_PROMPT: &str = "你是一个机器翻译服务。把用户给出的文本从 source_language 翻译成 target_language。只翻译文本本身，保留原意和标点，不要解释、注释或改写。只输出合法 JSON，不要输出 Markdown：{\"translation\":\"译文\"}。没有合适译文时输出空字符串。";
 
 /// 空白提示词槽位使用的协议；本地推断的切分可调整，用户手动边界必须保留。
@@ -318,6 +353,213 @@ pub fn chat_translation_http_request(
         "connect_timeout_ms": 2500,
         "max_response_bytes": 1048576,
     })))
+}
+
+pub const DEFAULT_REALTIME_TRANSLATION_PROMPT: &str = r#"你是实时游戏翻译器。把用户文本从 source_language 翻译成 target_languages 中的每种语言。保留原意、语气和标点，不要解释或续写。若给出 Dota 2 术语，优先使用对应的社区译名。只输出合法 JSON，不要 Markdown：{"translations":{"en":"...","fr":"..."}}。所有请求的语言都必须有非空译文。"#;
+
+const DOTA_TERMS_TSV: &str = include_str!("../../../resources/industry/game/dota2.tsv");
+
+#[derive(Debug, Clone)]
+struct DotaTermHint {
+    english: String,
+    chinese: String,
+    russian: String,
+    needles: Vec<String>,
+}
+
+fn dota_terms() -> &'static [DotaTermHint] {
+    static TERMS: std::sync::OnceLock<Vec<DotaTermHint>> = std::sync::OnceLock::new();
+    TERMS.get_or_init(|| {
+        let mut terms = Vec::new();
+        for line in DOTA_TERMS_TSV.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("category\t") {
+                continue;
+            }
+            let fields: Vec<&str> = line.split('\t').map(str::trim).collect();
+            if fields.len() != 6 || fields[2].is_empty() || fields[3].is_empty() {
+                continue;
+            }
+            let mut needles = vec![
+                fields[1].to_owned(),
+                fields[2].to_owned(),
+                fields[3].to_owned(),
+                fields[4].to_owned(),
+            ];
+            needles.extend(
+                fields[5]
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|v| !v.is_empty())
+                    .map(str::to_owned),
+            );
+            needles.retain(|v| !v.is_empty());
+            needles.sort_by_key(|v| std::cmp::Reverse(v.chars().count()));
+            needles.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+            terms.push(DotaTermHint {
+                english: fields[2].to_owned(),
+                chinese: fields[3].to_owned(),
+                russian: fields[4].to_owned(),
+                needles,
+            });
+        }
+        terms
+    })
+}
+
+fn is_ascii_word_char(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || ch == '_'
+}
+
+fn contains_phrase(lowered_text: &str, raw_needle: &str) -> bool {
+    let needle = raw_needle.trim().to_lowercase();
+    if needle.is_empty() || needle.chars().count() > lowered_text.chars().count() {
+        return false;
+    }
+    let word_like = needle
+        .chars()
+        .all(|ch| is_ascii_word_char(ch) || ch == ' ' || ch == '-' || ch == '\'');
+    let bytes = lowered_text.as_bytes();
+    let needle_bytes = needle.as_bytes();
+    for (pos, _) in lowered_text.match_indices(&needle) {
+        let after = pos + needle_bytes.len();
+        let left_ok = !word_like || pos == 0 || !is_ascii_word_char(bytes[pos - 1] as char);
+        let right_ok =
+            !word_like || after == bytes.len() || !is_ascii_word_char(bytes[after] as char);
+        if left_ok && right_ok {
+            return true;
+        }
+    }
+    false
+}
+
+/// 把源文本命中的 Dota 2 术语写成提示词约束；只匹配事实性词表，不改候选排序。
+pub fn matched_dota_term_hints(text: &str) -> Vec<String> {
+    let lowered = text.to_lowercase();
+    let mut hints = Vec::new();
+    for term in dota_terms() {
+        if term
+            .needles
+            .iter()
+            .any(|needle| contains_phrase(&lowered, needle))
+        {
+            let mut hint = format!("{} => zh:{}", term.english, term.chinese);
+            if !term.russian.is_empty() {
+                hint.push_str(&format!("; ru:{}", term.russian));
+            }
+            hints.push(hint);
+        }
+    }
+    hints.truncate(12);
+    hints
+}
+
+/// 一次构造覆盖全部目标语言的 OpenAI 兼容请求描述器；含凭据，禁止记录。
+pub fn chat_realtime_translation_http_request(
+    config: &crate::preferences::AiTranslatePreferences,
+    request: &AiRealtimeTranslationRequest,
+) -> Result<Option<serde_json::Value>, AiError> {
+    if !config.enabled {
+        return Ok(None);
+    }
+    request.validate()?;
+    if endpoint::validate(&config.endpoint).is_err()
+        || !AI_PROVIDERS.contains(&config.provider.as_str())
+        || config.model.is_empty()
+        || !crate::text::is_bounded_text(&config.model, 256)
+    {
+        return Err(AiError::InvalidConfiguration);
+    }
+    let assistant = crate::preferences::AiAssistantPreferences {
+        enabled: true,
+        provider: config.provider.clone(),
+        model: config.model.clone(),
+        token: config.token.clone(),
+        tokens: config.tokens.clone(),
+        endpoint: config.endpoint.clone(),
+        ..Default::default()
+    };
+    let headers = request_headers(&assistant)?;
+    let terms = matched_dota_term_hints(&request.text);
+    let user = serde_json::json!({
+        "source_language": request.source_language.trim().to_ascii_lowercase(),
+        "target_languages": request.target_languages,
+        "text": request.text,
+        "dota2_terms": terms,
+        "output_format": "json",
+    });
+    let mut body = serde_json::json!({
+        "model": config.model,
+        "stream": false,
+        "temperature": 0.0,
+        "max_tokens": 1024,
+        "response_format": {"type": "json_object"},
+        "messages": [
+            {"role": "system", "content": DEFAULT_REALTIME_TRANSLATION_PROMPT},
+            {"role": "user", "content": serde_json::to_string(&user).map_err(|_| AiError::InvalidConfiguration)?},
+        ]
+    });
+    if config.provider == "deepseek"
+        || disables_ark_seed_thinking(&config.provider, &config.endpoint, &config.model)
+    {
+        body["thinking"] = serde_json::json!({"type": "disabled"});
+    }
+    if serde_json::to_vec(&body)
+        .map_err(|_| AiError::InvalidConfiguration)?
+        .len()
+        > 65536
+    {
+        return Err(AiError::InvalidConfiguration);
+    }
+    Ok(Some(serde_json::json!({
+        "url": config.endpoint,
+        "method": "POST",
+        "headers": headers,
+        "body": body,
+        "timeout_ms": 8000,
+        "connect_timeout_ms": 2500,
+        "max_response_bytes": 1048576,
+    })))
+}
+
+/// 解析多语言翻译回复；只接受对象中每个值都是合法非空译文的结果。
+pub fn parse_chat_realtime_translation_response(
+    body: &[u8],
+) -> Option<std::collections::BTreeMap<String, String>> {
+    if body.len() > 1024 * 1024 {
+        return None;
+    }
+    let outer: serde_json::Value = serde_json::from_slice(body).ok()?;
+    if outer.get("error").is_some_and(|error| !error.is_null()) {
+        return None;
+    }
+    let content = outer
+        .get("choices")?
+        .as_array()?
+        .first()?
+        .get("message")?
+        .get("content")?
+        .as_str()?;
+    let inner: serde_json::Value = serde_json::from_str(strip_code_fence(content)).ok()?;
+    let translations = inner.get("translations")?.as_object()?;
+    if translations.is_empty() || translations.len() > 12 {
+        return None;
+    }
+    let mut result = std::collections::BTreeMap::new();
+    for (language, value) in translations {
+        let code = language.trim().to_ascii_lowercase();
+        if !crate::preferences::AI_TRANSLATE_SUPPORTED_LANGUAGES.contains(&code.as_str())
+            || result.contains_key(&code)
+        {
+            return None;
+        }
+        let text = value.as_str()?.trim();
+        if text.is_empty() || text.chars().count() > 4096 || text.chars().any(char::is_control) {
+            return None;
+        }
+        result.insert(code, text.to_owned());
+    }
+    Some(result)
 }
 
 pub fn parse_chat_translation_response(body: &[u8]) -> Option<String> {
@@ -1485,5 +1727,98 @@ mod tests {
             chat_completion_http_request(&config, &request),
             Err(AiError::InvalidConfiguration)
         );
+    }
+    #[test]
+    fn realtime_translation_request_covers_all_languages_and_dota_terms() {
+        let mut config = crate::preferences::Preferences::default().ai_translate;
+        config.enabled = true;
+        config.endpoint = "https://synthetic.invalid/chat/completions".into();
+        config.tokens.insert(
+            "https://synthetic.invalid:443".into(),
+            "synthetic-token".into(),
+        );
+        let request = AiRealtimeTranslationRequest {
+            text: "BKB then push mid, gank!".into(),
+            source_language: "auto".into(),
+            target_languages: vec![
+                "en".into(),
+                "fr".into(),
+                "ru".into(),
+                "de".into(),
+                "ja".into(),
+                "ko".into(),
+            ],
+        };
+        let descriptor = chat_realtime_translation_http_request(&config, &request)
+            .unwrap()
+            .unwrap();
+        assert_eq!(descriptor["url"], config.endpoint);
+        assert_eq!(
+            descriptor["headers"]["Authorization"],
+            "Bearer synthetic-token"
+        );
+        assert_eq!(descriptor["body"]["model"], config.model);
+        assert_eq!(descriptor["body"]["response_format"]["type"], "json_object");
+        let user: serde_json::Value = serde_json::from_str(
+            descriptor["body"]["messages"][1]["content"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(user["target_languages"].as_array().unwrap().len(), 6);
+        let terms = user["dota2_terms"].as_array().unwrap();
+        assert!(terms
+            .iter()
+            .any(|value| value.as_str().unwrap().contains("Black King Bar")));
+        assert!(terms
+            .iter()
+            .any(|value| value.as_str().unwrap().contains("中单")));
+        assert!(terms
+            .iter()
+            .any(|value| value.as_str().unwrap().contains("推进")));
+        assert!(matched_dota_term_hints("midnight")
+            .iter()
+            .all(|hint| !hint.contains("中单")));
+        config.enabled = false;
+        assert_eq!(
+            chat_realtime_translation_http_request(&config, &request).unwrap(),
+            None
+        );
+        config.enabled = true;
+        let invalid = AiRealtimeTranslationRequest {
+            target_languages: vec!["en".into(), "en".into()],
+            ..request
+        };
+        assert_eq!(
+            chat_realtime_translation_http_request(&config, &invalid),
+            Err(AiError::InvalidConfiguration)
+        );
+    }
+
+    #[test]
+    fn realtime_translation_parser_accepts_fences_and_rejects_empty_values() {
+        let fence = char::from(96);
+        let content = format!("{0}{0}{0}json\n{{\"translations\":{{\"en\":\"Hello\",\"fr\":\"Bonjour\"}}}}\n{0}{0}{0}", fence);
+        let envelope = |content: &str| {
+            serde_json::to_vec(&serde_json::json!({
+                "choices": [{"message": {"content": content}}]
+            }))
+            .unwrap()
+        };
+        let parsed = parse_chat_realtime_translation_response(&envelope(&content)).unwrap();
+        assert_eq!(parsed["en"], "Hello");
+        assert_eq!(parsed["fr"], "Bonjour");
+        for bad in [
+            r#"{"translations":{"en":""}}"#,
+            r#"{"translations":{"en":"   "}}"#,
+            r#"{"translations":{"xx":"Hello"}}"#,
+            r#"{"translations":{}}"#,
+            r#"not json"#,
+        ] {
+            assert!(
+                parse_chat_realtime_translation_response(&envelope(bad)).is_none(),
+                "{bad}"
+            );
+        }
     }
 }
