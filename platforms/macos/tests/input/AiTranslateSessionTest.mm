@@ -1,4 +1,5 @@
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 #import <Foundation/Foundation.h>
 #import "../../src/input/AiTranslate.h"
 #import "../../../shared/apple/TextClient.h"
@@ -362,12 +363,44 @@ static void TestMissingLanguageFailureAndDirectText(void) {
     assert(transport.requests == 2);
 }
 
+static void CollectLabelText(NSView *view, NSMutableArray<NSString *> *texts, NSUInteger *pulsing) {
+    if ([view isKindOfClass:NSTextField.class]) {
+        NSString *value = ((NSTextField *)view).stringValue;
+        if (value.length) [texts addObject:value];
+        if ([value isEqualToString:@"译文生成中…"] && [view.layer animationForKey:@"ai-translate-pulse"] != nil) ++*pulsing;
+    }
+    for (NSView *child in view.subviews) CollectLabelText(child, texts, pulsing);
+}
+
+static void TestLanguagePanelProgressRows(void) {
+    [NSApplication sharedApplication];
+    MSIMEAiTranslateLanguagePanel *panel = [[MSIMEAiTranslateLanguagePanel alloc] initWithRowHandler:^(NSInteger index) {
+        (void)index;
+    }];
+    [panel updateLanguages:@[@"en", @"fr"] translations:nil pending:YES error:NO selectedIndex:0 status:@"正在翻译…"];
+    NSMutableArray<NSString *> *pending = [NSMutableArray array];
+    NSUInteger pulsing = 0;
+    CollectLabelText(panel.contentView, pending, &pulsing);
+    NSUInteger loadingRows = 0;
+    for (NSString *text in pending) if ([text isEqualToString:@"译文生成中…"]) ++loadingRows;
+    assert(loadingRows == 2 && pulsing == 2);
+
+    [panel updateLanguages:@[@"en", @"fr"] translations:@{@"en": @"Hello", @"fr": @"Bonjour"} pending:NO error:NO
+              selectedIndex:1 status:@""];
+    NSMutableArray<NSString *> *ready = [NSMutableArray array];
+    NSUInteger readyPulsing = 0;
+    CollectLabelText(panel.contentView, ready, &readyPulsing);
+    assert([ready containsObject:@"Hello"] && [ready containsObject:@"Bonjour"]);
+    assert(![ready containsObject:@"译文生成中…"] && readyPulsing == 0);
+}
+
 int main(void) {
     @autoreleasepool {
         TestDraftAndKeyboardFlow();
         TestCachedResponseAndCancel();
         TestInvalidationAndDraftControls();
         TestMissingLanguageFailureAndDirectText();
+        TestLanguagePanelProgressRows();
         TestCloudTransportWithLoopbackServer();
         puts("AiTranslateSessionTest passed");
     }
