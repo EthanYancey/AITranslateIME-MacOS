@@ -95,11 +95,23 @@
 @interface AiControllerPanel : NSObject <MSIMEAiTranslatePanel>
 @property(nonatomic) NSUInteger shows, hides;
 @property(nonatomic) NSInteger selected;
+@property(nonatomic, copy) NSDictionary<NSString *, NSString *> *translations;
+@property(nonatomic) BOOL pending;
 @property(nonatomic, copy) NSString *status;
 @end
 @implementation AiControllerPanel
-- (void)updateLanguages:(NSArray<NSString *> *)languages selectedIndex:(NSInteger)index status:(NSString *)status {
-    (void)languages; _selected = index; _status = [status copy];
+- (void)updateLanguages:(NSArray<NSString *> *)languages
+           translations:(NSDictionary<NSString *, NSString *> *)translations
+                pending:(BOOL)pending
+                  error:(BOOL)error
+          selectedIndex:(NSInteger)index
+                 status:(NSString *)status {
+    (void)languages;
+    _translations = [translations copy];
+    _pending = pending;
+    (void)error;
+    _selected = index;
+    _status = [status copy];
 }
 - (void)showBelowRect:(NSRect)rect { (void)rect; ++_shows; }
 - (void)hide { ++_hides; }
@@ -138,7 +150,7 @@ int main(void) {
         NSString *root = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
         NSMutableDictionary *options = [@{@"api_version": @1,
             @"preferences": @{@"scheme": @"quanpin", @"default_ime_mode": @"chinese", @"candidate_page_size": @5,
-                              @"learning": @NO, @"chinese_punctuation": @NO}} mutableCopy];
+                              @"learning": @NO, @"chinese_punctuation": @YES}} mutableCopy];
         for (NSString *name in @[@"resources", @"user_data", @"cache", @"dictionaries"]) {
             NSString *path = [root stringByAppendingPathComponent:name];
             assert([NSFileManager.defaultManager createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil]);
@@ -189,12 +201,23 @@ int main(void) {
         assert(flow.hasDraft && [flow.draftText isEqualToString:@"你好"]);
         assert(client.commits.count == 0 && [client.document isEqualToString:@"你好"] && [client.marked isEqualToString:@"你好"]);
 
+        // Punctuation and Backspace edit the staged draft in place without committing it.
+        assert([controller handleEvent:KeyEvent(43, @",") client:client]);
+        assert([flow.draftText isEqualToString:@"你好，"]);
+        assert(client.commits.count == 0 && [client.document isEqualToString:@"你好，"] && [client.marked isEqualToString:@"你好，"]);
+        assert([controller handleEvent:KeyEvent(51, @"\b") client:client]);
+        assert([flow.draftText isEqualToString:@"你好"]);
+        assert(client.commits.count == 0 && [client.document isEqualToString:@"你好"] && [client.marked isEqualToString:@"你好"]);
+
         // Next bare Enter opens the language picker and requests every enabled language.
         assert([controller handleEvent:KeyEvent(36, @"\r") client:client]);
         assert(flow.state == MSIMEAiTranslateStatePicker && transport.requests == 1 && picker.shows == 1);
         assert([transport.languages isEqualToArray:(@[@"en", @"fr", @"ru", @"de", @"ja", @"ko"])]);
+        assert(picker.pending && picker.translations.count == 0);
 
         [transport finish];
+        assert(!picker.pending && [picker.translations[@"en"] isEqualToString:@"translated-en"] &&
+               [picker.translations[@"fr"] isEqualToString:@"translated-fr"]);
         assert([controller handleEvent:KeyEvent(125, @"") client:client]); // Down -> French
         assert([controller handleEvent:KeyEvent(36, @"\r") client:client]);
         assert(client.commits.count == 1 && [client.commits.lastObject isEqualToString:@"translated-fr"]);

@@ -162,12 +162,25 @@ static void TestCloudTransportWithLoopbackServer(void) {
 @property(nonatomic) NSUInteger hides;
 @property(nonatomic) NSInteger selected;
 @property(nonatomic, copy) NSArray<NSString *> *languages;
+@property(nonatomic, copy) NSDictionary<NSString *, NSString *> *translations;
+@property(nonatomic) BOOL pending;
 @property(nonatomic, copy) NSString *status;
 @end
 
 @implementation FakePanel
-- (void)updateLanguages:(NSArray<NSString *> *)languages selectedIndex:(NSInteger)index status:(NSString *)status {
-    ++_updates; _languages = [languages copy]; _selected = index; _status = [status copy];
+- (void)updateLanguages:(NSArray<NSString *> *)languages
+           translations:(NSDictionary<NSString *, NSString *> *)translations
+                pending:(BOOL)pending
+                  error:(BOOL)error
+          selectedIndex:(NSInteger)index
+                 status:(NSString *)status {
+    ++_updates;
+    _languages = [languages copy];
+    _translations = [translations copy];
+    _pending = pending;
+    (void)error;
+    _selected = index;
+    _status = [status copy];
 }
 - (void)showBelowRect:(NSRect)rect { (void)rect; ++_shows; }
 - (void)hide { ++_hides; }
@@ -223,6 +236,7 @@ static void TestDraftAndKeyboardFlow(void) {
     assert(session.state == MSIMEAiTranslateStatePicker && transport.requests == 1);
     assert([transport.requestedLanguages isEqualToArray:(@[@"en", @"fr", @"ru", @"de", @"ja", @"ko"])]);
     assert(panel.shows == 1 && panel.selected == 0);
+    assert(panel.pending && panel.translations.count == 0);
 
     // Down/Up wrap; Enter waits without sending a second request.
     assert([session handleKeyDown:Key(126, @"") client:client engineIdle:YES anchor:NSZeroRect]);
@@ -259,8 +273,13 @@ static void TestCachedResponseAndCancel(void) {
     assert([session stageCommit:@"你好" forClient:client]);
     SyncMarked(session, client);
     assert([session handleKeyDown:Key(36, @"\r") client:client engineIdle:YES anchor:NSZeroRect]);
+    assert(panel.pending && panel.translations.count == 0);
     [transport finishWith:Translations(@[@"ja", @"en", @"fr"]) error:nil];
     assert(session.state == MSIMEAiTranslateStatePicker);
+    assert(!panel.pending && panel.status.length == 0);
+    assert([panel.translations[@"ja"] isEqualToString:@"translated-ja"]);
+    assert([panel.translations[@"en"] isEqualToString:@"translated-en"]);
+    assert([panel.translations[@"fr"] isEqualToString:@"translated-fr"]);
     // Up wraps to the last language and Enter commits it once without a second network request.
     assert([session handleKeyDown:Key(126, @"") client:client engineIdle:YES anchor:NSZeroRect]);
     assert([session handleKeyDown:Key(36, @"\r") client:client engineIdle:YES anchor:NSZeroRect]);
@@ -326,6 +345,10 @@ static void TestMissingLanguageFailureAndDirectText(void) {
     assert([session appendDirectText:@"1" forClient:client] == NO); // no draft yet
     assert([session stageCommit:@"测试" forClient:client]);
     SyncMarked(session, client);
+    assert([session appendDirectText:@"，" forClient:client]);
+    assert([session.draftText isEqualToString:@"测试，"] && [client.marked isEqualToString:@"测试，"]);
+    assert([session handleKeyDown:Key(51, @"\b") client:client engineIdle:YES anchor:NSZeroRect]);
+    assert([session.draftText isEqualToString:@"测试"] && [client.marked isEqualToString:@"测试"]);
     assert([session appendDirectText:@"1" forClient:client]);
     assert([session.draftText isEqualToString:@"测试1"] && [client.marked isEqualToString:@"测试1"]);
     assert([session handleKeyDown:Key(36, @"\r") client:client engineIdle:YES anchor:NSZeroRect]);

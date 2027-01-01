@@ -1,4 +1,5 @@
 #import "AiTranslate.h"
+#import <QuartzCore/QuartzCore.h>
 #import "../cloud/CloudCandidateRequest.h"
 #import "MSIMEClientSession.h"
 #import "../../../../shared/apple/TextClient.h"
@@ -87,8 +88,97 @@ static BOOL MSIMEAiValidDraftText(NSString *text) {
 - (void)dealloc { [_request cancel]; }
 @end
 
+@interface MSIMEAiTranslateRowView : NSView
+@property(nonatomic, copy) NSString *languageName;
+@property(nonatomic, copy) NSString *detailText;
+@property(nonatomic, assign) BOOL selectedRow;
+@property(nonatomic, assign) BOOL pendingState;
+@property(nonatomic, assign) BOOL errorState;
+@property(nonatomic, copy) void (^clickHandler)(void);
+- (void)refreshAppearance;
+@end
+
+@implementation MSIMEAiTranslateRowView {
+    NSTextField *_languageLabel;
+    NSTextField *_detailLabel;
+    NSProgressIndicator *_spinner;
+}
+
+- (instancetype)initWithFrame:(NSRect)frameRect {
+    if ((self = [super initWithFrame:frameRect])) {
+        self.wantsLayer = YES;
+        self.layer.cornerRadius = 7;
+        _languageLabel = [NSTextField labelWithString:@""];
+        _languageLabel.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+        _languageLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        _languageLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _detailLabel = [NSTextField labelWithString:@""];
+        _detailLabel.font = [NSFont systemFontOfSize:12];
+        _detailLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+        _detailLabel.translatesAutoresizingMaskIntoConstraints = NO;
+        _detailLabel.wantsLayer = YES;
+        _spinner = [[NSProgressIndicator alloc] initWithFrame:NSZeroRect];
+        _spinner.style = NSProgressIndicatorStyleSpinning;
+        _spinner.controlSize = NSControlSizeSmall;
+        _spinner.indeterminate = YES;
+        _spinner.displayedWhenStopped = NO;
+        _spinner.translatesAutoresizingMaskIntoConstraints = NO;
+        [self addSubview:_languageLabel];
+        [self addSubview:_spinner];
+        [self addSubview:_detailLabel];
+        [NSLayoutConstraint activateConstraints:@[
+            [_languageLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:12],
+            [_languageLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-12],
+            [_languageLabel.topAnchor constraintEqualToAnchor:self.topAnchor constant:6],
+            [_languageLabel.heightAnchor constraintEqualToConstant:17],
+            [_detailLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:26],
+            [_detailLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-12],
+            [_detailLabel.topAnchor constraintEqualToAnchor:_languageLabel.bottomAnchor constant:2],
+            [_detailLabel.heightAnchor constraintEqualToConstant:17],
+            [_spinner.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:11],
+            [_spinner.centerYAnchor constraintEqualToAnchor:_detailLabel.centerYAnchor],
+            [_spinner.widthAnchor constraintEqualToConstant:12],
+            [_spinner.heightAnchor constraintEqualToConstant:12],
+        ]];
+    }
+    return self;
+}
+
+- (void)mouseDown:(NSEvent *)event {
+    (void)event;
+    if (self.clickHandler) self.clickHandler();
+}
+
+- (void)refreshAppearance {
+    _languageLabel.stringValue = self.languageName ?: @"";
+    _detailLabel.stringValue = self.detailText ?: @"";
+    const BOOL selected = self.selectedRow;
+    self.layer.backgroundColor = selected ? NSColor.controlAccentColor.CGColor : NSColor.clearColor.CGColor;
+    _languageLabel.textColor = selected ? NSColor.whiteColor : NSColor.labelColor;
+    _detailLabel.textColor = selected ? [NSColor.whiteColor colorWithAlphaComponent:0.92]
+        : (self.errorState ? NSColor.systemRedColor : NSColor.secondaryLabelColor);
+    [_detailLabel.layer removeAnimationForKey:@"ai-translate-pulse"];
+    if (self.pendingState) {
+        _spinner.hidden = NO;
+        [_spinner startAnimation:nil];
+        CABasicAnimation *pulse = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        pulse.fromValue = @1.0;
+        pulse.toValue = @0.35;
+        pulse.duration = 0.75;
+        pulse.autoreverses = YES;
+        pulse.repeatCount = HUGE_VALF;
+        [_detailLabel.layer addAnimation:pulse forKey:@"ai-translate-pulse"];
+    } else {
+        [_spinner stopAnimation:nil];
+        _spinner.hidden = YES;
+        _detailLabel.layer.opacity = 1.0;
+    }
+}
+@end
+
 @interface MSIMEAiTranslateLanguagePanel () {
     NSStackView *_stack;
+    NSStackView *_rowsStack;
     NSTextField *_titleLabel;
     NSTextField *_statusLabel;
 }
@@ -100,7 +190,7 @@ static BOOL MSIMEAiValidDraftText(NSString *text) {
 }
 
 - (instancetype)initWithRowHandler:(void (^)(NSInteger))rowHandler {
-    if ((self = [super initWithContentRect:NSMakeRect(0, 0, 250, 80)
+    if ((self = [super initWithContentRect:NSMakeRect(0, 0, 360, 80)
                                   styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
                                     backing:NSBackingStoreBuffered defer:NO])) {
         _rowHandler = [rowHandler copy];
@@ -122,14 +212,19 @@ static BOOL MSIMEAiValidDraftText(NSString *text) {
         background.layer.cornerRadius = 10;
         background.layer.masksToBounds = YES;
         [self.contentView addSubview:background];
-        _titleLabel = [NSTextField labelWithString:@"翻译为"];
+        _titleLabel = [NSTextField labelWithString:@"选择翻译目标语言"];
         _titleLabel.font = [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold];
         _titleLabel.textColor = NSColor.secondaryLabelColor;
+        _rowsStack = [[NSStackView alloc] initWithFrame:NSZeroRect];
+        _rowsStack.orientation = NSUserInterfaceLayoutOrientationVertical;
+        _rowsStack.alignment = NSLayoutAttributeLeading;
+        _rowsStack.spacing = 4;
+        _rowsStack.translatesAutoresizingMaskIntoConstraints = NO;
         _statusLabel = [NSTextField labelWithString:@""];
         _statusLabel.font = [NSFont systemFontOfSize:11];
         _statusLabel.textColor = NSColor.secondaryLabelColor;
         _statusLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-        _stack = [NSStackView stackViewWithViews:@[_titleLabel, _statusLabel]];
+        _stack = [NSStackView stackViewWithViews:@[_titleLabel, _rowsStack, _statusLabel]];
         _stack.orientation = NSUserInterfaceLayoutOrientationVertical;
         _stack.alignment = NSLayoutAttributeLeading;
         _stack.spacing = 4;
@@ -148,33 +243,43 @@ static BOOL MSIMEAiValidDraftText(NSString *text) {
 - (BOOL)canBecomeKeyWindow { return NO; }
 - (BOOL)canBecomeMainWindow { return NO; }
 
-- (void)updateLanguages:(NSArray<NSString *> *)languages selectedIndex:(NSInteger)index status:(NSString *)status {
+- (void)updateLanguages:(NSArray<NSString *> *)languages
+           translations:(NSDictionary<NSString *, NSString *> *)translations
+                pending:(BOOL)pending
+                  error:(BOOL)error
+          selectedIndex:(NSInteger)index
+                 status:(NSString *)status {
     _codes = [languages copy];
-    for (NSView *view in [_stack.arrangedSubviews copy]) {
-        if (view == _titleLabel || view == _statusLabel) continue;
-        [_stack removeArrangedSubview:view];
+    for (NSView *view in [_rowsStack.arrangedSubviews copy]) {
+        [_rowsStack removeArrangedSubview:view];
         [view removeFromSuperview];
     }
     for (NSUInteger i = 0; i < languages.count; ++i) {
-        const BOOL selected = (NSInteger)i == index;
-        NSString *title = [NSString stringWithFormat:@"%@ %@", selected ? @"●" : @"　", MSIMEAiLanguageName(languages[i])];
-        NSButton *button = [NSButton buttonWithTitle:title target:self action:@selector(rowClicked:)];
-        button.bordered = NO;
-        button.alignment = NSTextAlignmentLeft;
-        button.tag = (NSInteger)i;
-        button.contentTintColor = selected ? NSColor.controlAccentColor : NSColor.labelColor;
-        [_stack addArrangedSubview:button];
-        [button.widthAnchor constraintGreaterThanOrEqualToConstant:220].active = YES;
+        NSString *code = languages[i];
+        NSString *translation = translations[code];
+        const BOOL waiting = pending && !translation.length;
+        const BOOL failed = !pending && !translation.length && error;
+        MSIMEAiTranslateRowView *row = [[MSIMEAiTranslateRowView alloc] initWithFrame:NSZeroRect];
+        row.translatesAutoresizingMaskIntoConstraints = NO;
+        row.languageName = MSIMEAiLanguageName(code);
+        row.selectedRow = (NSInteger)i == index;
+        row.pendingState = waiting;
+        row.errorState = failed;
+        row.detailText = waiting ? @"译文生成中…" : (translation.length ? translation
+            : (failed ? @"翻译失败，按回车重试" : @"等待译文…"));
+        const NSInteger rowIndex = (NSInteger)i;
+        __weak MSIMEAiTranslateLanguagePanel *weakSelf = self;
+        row.clickHandler = ^{ MSIMEAiTranslateLanguagePanel *strongSelf = weakSelf; if (strongSelf->_rowHandler) strongSelf->_rowHandler(rowIndex); };
+        [row.heightAnchor constraintEqualToConstant:50].active = YES;
+        [row.widthAnchor constraintEqualToConstant:336].active = YES;
+        [_rowsStack addArrangedSubview:row];
+        [row refreshAppearance];
     }
     _statusLabel.stringValue = status ?: @"";
     _statusLabel.hidden = !status.length;
     [self layoutIfNeeded];
     NSSize size = [_stack fittingSize];
-    [self setContentSize:NSMakeSize(MAX(250, size.width + 24), size.height + 18)];
-}
-
-- (void)rowClicked:(NSButton *)sender {
-    if (_rowHandler && sender.tag >= 0 && (NSUInteger)sender.tag < _codes.count) _rowHandler(sender.tag);
+    [self setContentSize:NSMakeSize(MAX(360, size.width + 24), size.height + 18)];
 }
 
 - (void)showBelowRect:(NSRect)rect {
@@ -348,7 +453,12 @@ static BOOL MSIMEAiValidDraftText(NSString *text) {
 }
 
 - (void)updatePanelWithStatus:(NSString *)status {
-    [_panel updateLanguages:_languages selectedIndex:_selectedIndex status:status ?: @""];
+    [_panel updateLanguages:_languages
+               translations:_translations
+                    pending:_pending
+                      error:_errorMessage.length > 0
+              selectedIndex:_selectedIndex
+                     status:status ?: @""];
 }
 
 - (void)moveSelection:(NSInteger)delta {

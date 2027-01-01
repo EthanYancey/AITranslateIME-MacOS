@@ -12,7 +12,12 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 @protocol MSIMEAiTranslatePanel <NSObject>
-- (void)updateLanguages:(NSArray<NSString *> *)languages selectedIndex:(NSInteger)index status:(NSString *)status;
+- (void)updateLanguages:(NSArray<NSString *> *)languages
+           translations:(nullable NSDictionary<NSString *, NSString *> *)translations
+                pending:(BOOL)pending
+                  error:(BOOL)error
+          selectedIndex:(NSInteger)index
+                 status:(NSString *)status;
 - (void)showBelowRect:(NSRect)rect;
 - (void)hide;
 @end
