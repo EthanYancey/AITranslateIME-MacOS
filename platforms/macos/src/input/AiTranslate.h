@@ -38,7 +38,7 @@ typedef NS_ENUM(NSInteger, MSIMEAiTranslateState) {
     MSIMEAiTranslateStateApplying = 3,
 };
 
-/// AITranslateIME 的草稿、语种下拉、异步译文与失效校验。只在主线程使用。
+/// EnvoyIME 的草稿、语种下拉、异步译文与失效校验。只在主线程使用。
 @interface MSIMEAiTranslateSession : NSObject
 @property(nonatomic, readonly) BOOL enabled;
 @property(nonatomic, readonly) BOOL hasDraft;

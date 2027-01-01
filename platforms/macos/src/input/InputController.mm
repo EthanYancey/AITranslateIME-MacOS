@@ -9354,7 +9354,7 @@ static BOOL MSIMEClaimPreferenceRecovery(NSString *directory) {
         case 51: command = MSIME_BACKSPACE; break;
         // With an opened candidate list (the Korean Hanja list) showing, Return chooses the highlighted Hanja, as Space does; only the session knows the highlight, so the command is the candidate one (msime_client.h). Otherwise Return writes the syllable out and breaks the line.
         case 36: case 76:
-            // AITranslateIME：实时翻译开启且候选已出现时，回车确认高亮候选，不再把原始拼音交给宿主。
+            // EnvoyIME：实时翻译开启且候选已出现时，回车确认高亮候选，不再把原始拼音交给宿主。
             command = MSIMECandidateListOpen(_view) ||
                 (_aiTranslateSession.enabled && MSIMEViewHasCompositionCandidates(_view))
                 ? MSIME_COMMIT_CANDIDATE : MSIME_COMMIT_RAW;

@@ -1,8 +1,8 @@
-# AITranslateIME-MacOS
+# EnvoyIME-MacOS
 
-AITranslateIME 的 macOS 端：以开源输入法水杉（`metasequoiaime/msime`）为基座，保留其原生 InputMethodKit 输入体验，并增加“输入原文 → 选目标语言 → 确认译文 → 下一次回车交给宿主”的连续实时翻译流程。
+EnvoyIME 的 macOS 端：以开源输入法水杉（`metasequoiaime/msime`）为基座，保留其原生 InputMethodKit 输入体验，并增加“输入原文 → 选目标语言 → 确认译文 → 下一次回车交给宿主”的连续实时翻译流程。
 
-当前版本：**v0.9.0**，目标能力与 [AITranslateIME Windows v0.9.0](https://github.com/EthanYancey/AITranslateIME/releases/tag/v0.9.0) 对齐。macOS 本机已完成设置窗与 TextEdit 实机闭环验收，详见 [实现与验收记录](docs/AITRANSLATEIME-MACOS.md)。
+当前版本：**v0.9.0**，目标能力与 [EnvoyIME Windows v0.9.0](https://github.com/EthanYancey/EnvoyIME-Windows/releases/tag/v0.9.0) 对齐。macOS 本机已完成设置窗与 TextEdit 实机闭环验收，详见 [实现与验收记录](docs/EnvoyIME-MacOS.md)。
 
 ## 基座与声明
 

@@ -2000,7 +2000,7 @@ pub struct Preferences {
     pub voice_input: VoiceInputPreferences,
     #[serde(default)]
     pub ai_assistant: AiAssistantPreferences,
-    /// AITranslateIME 实时翻译的独立配置；与候选词 AI 联想分开，默认关闭。
+    /// EnvoyIME 实时翻译的独立配置；与候选词 AI 联想分开，默认关闭。
     #[serde(default)]
     pub ai_translate: AiTranslatePreferences,
     /// Controls local whole-sentence candidate sources. Neural reranking remains opt-in until
@@ -3032,7 +3032,7 @@ pub struct AiAssistantPreferences {
     pub prompt_custom_3: String,
 }
 
-/// AITranslateIME 默认目标语言顺序，和 Windows 版保持一致。
+/// EnvoyIME 默认目标语言顺序，和 Windows 版保持一致。
 pub const AI_TRANSLATE_DEFAULT_LANGUAGES: [&str; 6] = ["en", "fr", "ru", "de", "ja", "ko"];
 /// 实时翻译允许选择的目标语言。
 pub const AI_TRANSLATE_SUPPORTED_LANGUAGES: [&str; 12] = [
